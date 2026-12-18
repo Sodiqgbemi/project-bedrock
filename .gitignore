@@ -1,0 +1,32 @@
+# Terraform
+**/.terraform/
+**/.terraform-validate/
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+
+# Emulator rehearsal (local only)
+terraform/emulator_override.tf
+terraform/emulator.tfstate
+terraform/emulator.tfstate.*
+terraform/.terraform-emulator/
+.terraform-emulator/
+
+# Secrets and local env
+.env
+*.pem
+credentials
+.aws/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

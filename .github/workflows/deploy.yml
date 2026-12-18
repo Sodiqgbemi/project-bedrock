@@ -1,0 +1,121 @@
+name: deploy
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "src/**"
+      - "helm/**"
+      - "k8s/**"
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: us-east-1
+  CLUSTER_NAME: project-bedrock-cluster
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: adservice
+            context: src/adservice
+          - service: cartservice
+            context: src/cartservice/src
+          - service: checkoutservice
+            context: src/checkoutservice
+          - service: currencyservice
+            context: src/currencyservice
+          - service: emailservice
+            context: src/emailservice
+          - service: frontend
+            context: src/frontend
+          - service: loadgenerator
+            context: src/loadgenerator
+          - service: paymentservice
+            context: src/paymentservice
+          - service: productcatalogservice
+            context: src/productcatalogservice
+          - service: recommendationservice
+            context: src/recommendationservice
+          - service: shippingservice
+            context: src/shippingservice
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::743691381595:role/bedrock-github-actions
+          aws-region: us-east-1
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to Amazon ECR
+        run: |
+          PREFIX=$(aws sts get-caller-identity --query Account --output text).dkr.ecr.us-east-1.amazonaws.com
+          aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin "$PREFIX"
+
+      - name: Build and push
+        run: |
+          ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
+          PREFIX="${ACCOUNT}.dkr.ecr.us-east-1.amazonaws.com/project-bedrock"
+          docker buildx build --platform linux/amd64 \
+            -t "$PREFIX/${{ matrix.service }}:${{ github.sha }}" \
+            --push "${{ matrix.context }}"
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::743691381595:role/bedrock-github-actions
+          aws-region: us-east-1
+
+      - uses: azure/setup-helm@v4
+
+      - name: Configure kubectl
+        run: aws eks update-kubeconfig --name "$CLUSTER_NAME" --region us-east-1
+
+      - name: Deploy Online Boutique
+        run: |
+          ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
+          PREFIX="${ACCOUNT}.dkr.ecr.us-east-1.amazonaws.com/project-bedrock"
+          TAG="${{ github.sha }}"
+          REDIS=$(aws secretsmanager get-secret-value --secret-id project-bedrock/cart-redis --query SecretString --output text)
+          helm upgrade --install onlineboutique ./helm-chart \
+            -n online-boutique --create-namespace \
+            -f helm/values-eks.yaml \
+            --set images.repository="$PREFIX" \
+            --set images.tag="$TAG" \
+            --set cartDatabase.connectionString="$REDIS" \
+            --wait --timeout 10m
+
+      - name: Apply Ingress
+        run: kubectl apply -f k8s/ingress.yaml
+
+      - name: Wait for ALB health check
+        run: |
+          for i in $(seq 1 30); do
+            ALB=$(kubectl get ingress boutique-ingress -n online-boutique -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')
+            if [ -n "$ALB" ]; then
+              CODE=$(curl -s -o /dev/null -w '%{http_code}' "http://$ALB/_healthz" || true)
+              if [ "$CODE" = "200" ]; then
+                echo "Health check passed at http://$ALB/_healthz"
+                exit 0
+              fi
+            fi
+            echo "Waiting for ALB /_healthz to return 200..."
+            sleep 10
+          done
+          echo "ALB health check did not return 200"
+          exit 1
