@@ -28,6 +28,7 @@ variable "github_org" {
 }
 
 variable "github_repo" {
-  type    = string
-  default = "project-bedrock"
+  type        = string
+  description = "GitHub repository name trusted by the OIDC role."
+  default     = "project-bedrock"
 }
