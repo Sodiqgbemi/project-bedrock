@@ -4,7 +4,7 @@ InnovateMart Online Boutique on Amazon EKS for the Barakat 2026 third-semester e
 
 ## Architecture
 
-![Project Bedrock architecture](architectur)
+![Project Bedrock architecture](architecture.png)
 
 Internet traffic reaches an Application Load Balancer in the public subnets. The ALB forwards requests to the `frontend` service in the `online-boutique` namespace. The 11 shop services run on EKS worker nodes in private subnets. The cart service stores data in ElastiCache Redis, also in the private subnets. Container images live in Amazon ECR. GitHub Actions assumes `bedrock-github-actions` through OIDC and deploys without stored AWS keys.
 
